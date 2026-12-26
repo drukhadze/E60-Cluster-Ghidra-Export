@@ -1,89 +1,96 @@
-BMW E60 KOMBI6 – Reverse Engineering
+# E60-Diesel-Cluster-Reverse
 
-Independent hobby project exploring the firmware of the BMW E60 KOMBI6 instrument cluster.
+<p align="center">
+  <img src="resources/sprite_output/icons/contact_sheet_0.png" width="200" alt="Contact sheet preview: first 25 of 90 extracted cluster icons">
+</p>
 
-The project focuses on understanding the firmware, processor architecture, memory layout, display system and CAN communication.
+Reverse-engineering the graphics assets of the BMW E60 KOMBI6 diesel instrument cluster
+firmware `9135270S` (Siemens VDO, Fujitsu MB90F395HA) — extracting icons, fonts, sprites,
+and strings to PNG + catalogs, with the end goal of injecting custom assets back into the
+firmware image.
 
-Disclaimer
+## Overview
 
-This is a personal hobby project for educational and research purposes. It is not affiliated with or endorsed by BMW AG or Siemens VDO.
+This project parses the cluster's firmware (Intel Hex `.0pa`), locates and decodes its
+bitmap assets, and catalogs them for reuse. All major graphics assets are already
+extracted; current work focuses on font mapping resolution and the icon injector.
 
-All trademarks belong to their respective owners. Information is provided as-is and used at your own risk.
+## Firmware & hardware
 
-No original firmware or proprietary files are intentionally distributed.
+| Item | Value |
+|------|-------|
+| Firmware | `resources/9135270S.0pa` (Intel Hex) |
+| MCU | Fujitsu MB90F395HA (Siemens VDO KOMBI6) |
+| Parsed binary | `resources/9135270S.bin` — 507,888 bytes |
+| Image base | `0xF80000` — file offset = address − `0xF80000` |
 
-Firmware Details
-Description	Value
-Cluster	BMW E60 KOMBI6
-Firmware	7842584A.0pa
-Reference	0101CV0F331S
-Manufacturer	Siemens VDO
-Processor	Fujitsu MB90F395HA
-Architecture	F2MC-16LX
-Address space	24-bit
-Extracted image	420,080 bytes
-Decoded instructions	134,914
-Identified call targets	1,389
-Memory Layout
-Address	Description
-0xF80000–0xF8ABxx	Identification and calibration
-0xF8B000–0xF9D5FF	Display graphics and fonts
-0xFA0000–0xFFBxxx	Application code
-0xFF8000–0xFFB780	Configuration and text tables
-0xFFBF84–0xFFBFFF	Interrupt vectors
-0xFFC000–0xFFFFFF	Bootloader
+## Solved assets (at a glance)
 
-The bootloader is not included in the supplied firmware image.
+| Asset | Count | Format | Firmware address | Details |
+|-------|-------|--------|------------------|---------|
+| Main icons | 90 | 56×56 px, 2bpp, 784 B/cell | `0xF88330`–`0xF99610` | [FINDINGS.md](docs/FINDINGS.md) |
+| Secondary sprites | 19 | 2bpp, varied sizes, opposite polarity | from `0xF99920` | [FINDINGS.md](docs/FINDINGS.md) |
+| Glyph arrays A–F | 6 arrays | 2bpp anti-aliased, proportional | `0xF83964`–`0xF88070` | [FINDINGS.md](docs/FINDINGS.md) |
+| — incl. complete 22 px font | B+C | digits + letters + symbols | `0xF83D7A`–`0xF84730` | [EXTRACTED_ASSETS.md](docs/EXTRACTED_ASSETS.md) |
+| — incl. large 20 px display font | E | digits + letters S R P N M D C | `0xF8552C`–`0xF861FC` | [EXTRACTED_ASSETS.md](docs/EXTRACTED_ASSETS.md) |
+| Small bitmap fonts | 2 | 8×8 px, 1bpp, fixed cells | `0xF833B4`, `0xF836AC` | [FINDINGS.md](docs/FINDINGS.md) |
+| String table | 181 strings | null-terminated ASCII (DE/EN) | `0xFF9374`–`0xFF97D0` | [EXTRACTED_ASSETS.md](docs/EXTRACTED_ASSETS.md) |
 
-Reverse Engineering
+Full per-asset lookup (IDs, names, PNG paths): [docs/EXTRACTED_ASSETS.md](docs/EXTRACTED_ASSETS.md).
 
-The following areas have been investigated:
+## Repository layout
 
-F2MC-16LX instruction decoding
-Function calls and application structure
-Display fonts and graphics
-OBC and check-control messages
-Configuration and calibration data
-Interrupt vectors
-Display message handling
-PT-CAN message definitions
-Display-related addresses
-Address	Description
-0xFD8EBD	String copy routine
-0x1A19	RAM text buffer
-0xF82AA4	Message dispatch table
-0xFB1B30	Message dispatcher
-Bootloader
+```
+├── tools/                  Python extraction + analysis scripts
+│   ├── ihex.py                   .0pa Intel Hex → flat binary
+│   ├── extract_icons.py          90 main icons
+│   ├── extract_secondary_sprites.py  19 secondary sprites
+│   ├── extract_glyph_arrays.py   glyph arrays A–F
+│   ├── extract_sprites.py        small 8×8 fonts
+│   ├── extract_strings.py        string table catalog
+│   └── render_*.py, glyph_sheet.py, scan_regions.py  analysis helpers
+├── docs/
+│   ├── FINDINGS.md               technical findings: formats, addresses, memory map
+│   ├── EXTRACTED_ASSETS.md       reference catalog of all extracted assets
+│   ├── ICON_INJECTION_PLAN.md    plan + image requirements for icon injection
+│   ├── STATUS_DEC19.md           latest session checkpoint
+│   └── DEC_18_STATUS.md          previous project status
+└── resources/
+    ├── 9135270S.0pa              original firmware (Intel Hex)
+    ├── 9135270S.bin              parsed flat binary (base 0xF80000)
+    └── sprite_output/            all extracted PNGs + JSON catalogs
+```
 
-Testing indicates that firmware signature verification is separate from the normal programming checks.
+## Quickstart
 
-Modified firmware images are rejected with NG_SIGNATUR_PRUEFEN, even when the application-side verification routine is changed.
+```bash
+# 1. Parse the .0pa into a flat binary (only if resources/9135270S.bin is missing)
+.venv/bin/python tools/ihex.py resources/9135270S.0pa resources/9135270S.bin
 
-Current findings point to RSA verification handled by the protected bootloader. Further research is ongoing.
+# 2. Run an extractor — pass the bin path explicitly (defaults are stale)
+.venv/bin/python tools/extract_icons.py resources/9135270S.bin
 
-CAN Communication
+# 3. Browse results in resources/sprite_output/
+#    (icons/individual/*.png, icons_catalog.json, contact sheets, ...)
+```
 
-The MSS60 message documentation was examined, covering 60 message definitions.
+All extractors accept the bin path as the first argument; outputs land in
+`resources/sprite_output/`.
 
-Identified messages
-Message	CAN ID	Cycle
-ENGINE_1	0x1D0	100 ms
-TORQUE_3	0x0AA	10 ms
-STAT_KOMBI	0x1B4	100 ms
+## Documentation
 
-Research includes engine temperature, oil temperature, RPM, alive counters and message checksums.
+- [docs/FINDINGS.md](docs/FINDINGS.md) — technical deep-dive: sprite directory record
+  layouts, glyph array formats, char→font mapping table, memory-map corrections
+- [docs/EXTRACTED_ASSETS.md](docs/EXTRACTED_ASSETS.md) — asset catalog: every icon,
+  sprite, glyph, and string with its firmware address and PNG path
+- [docs/ICON_INJECTION_PLAN.md](docs/ICON_INJECTION_PLAN.md) — injection plan and image
+  requirements for replacing icons in-place
+- [docs/STATUS_DEC19.md](docs/STATUS_DEC19.md) — latest checkpoint / open items
 
-Battery voltage and fuel level are handled internally by the cluster rather than through ordinary PT-CAN signals.
+## Open items
 
-Project Status
-
-Firmware extraction and instruction decoding are complete for the analyzed image.
-
-Current work focuses on:
-
-Improving function identification in Ghidra.
-Understanding the display system.
-Mapping additional RAM variables.
-Investigating firmware structures and CAN communication.
-
-More findings will be added as the project develops.
+1. Resolve char→font mapping table ref→glyph indexing (`0xF832B0`)
+2. Identify array F unit format (704–1152 byte units)
+3. Implement the icon injector (method A: in-place replace) per
+   [docs/ICON_INJECTION_PLAN.md](docs/ICON_INJECTION_PLAN.md)
+4. Update `docs/EXTRACTED_ASSETS.md` paths after the resource reorganization
